@@ -61,16 +61,47 @@ function parseCookies(header) {
   return out;
 }
 
-function hashPassword(password, salt) {
-  salt = salt || crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return { salt: salt, hash: hash };
+/* ---------- Паролі: scrypt + випадкова сіль, формат "salt:hash" (hex) ---------- */
+const SCRYPT_KEYLEN = 64;
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, SCRYPT_KEYLEN).toString('hex');
+  return salt + ':' + hash;
 }
 
-function checkPassword(password, user) {
-  const attempt = Buffer.from(hashPassword(password, user.salt).hash, 'hex');
-  const stored = Buffer.from(user.hash, 'hex');
+const DUMMY_SALT = crypto.randomBytes(16).toString('hex');
+const DUMMY_HASH = crypto.randomBytes(SCRYPT_KEYLEN).toString('hex');
+
+function verifyScrypt(password, salt, hashHex) {
+  if (!salt || !/^[0-9a-f]+$/i.test(hashHex || '')) return false;
+  const stored = Buffer.from(hashHex, 'hex');
+  const attempt = crypto.scryptSync(password, salt, stored.length || SCRYPT_KEYLEN);
   return attempt.length === stored.length && crypto.timingSafeEqual(attempt, stored);
+}
+
+// Порівняння рядків за сталий час (для старих паролів у відкритому вигляді)
+function safeEqualStrings(a, b) {
+  const da = crypto.createHash('sha256').update(String(a)).digest();
+  const db = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(da, db);
+}
+
+// Повертає { ok, legacy }: legacy = true, якщо запис треба перевести у формат "salt:hash"
+function checkPassword(password, user) {
+  if (typeof user.passwordHash === 'string' && user.passwordHash.includes(':')) {
+    const parts = user.passwordHash.split(':');
+    return { ok: verifyScrypt(password, parts[0], parts[1]), legacy: false };
+  }
+  if (user.salt && user.hash) {
+    // Попередній формат цього сервера: окремі поля salt і hash
+    return { ok: verifyScrypt(password, user.salt, user.hash), legacy: true };
+  }
+  if (typeof user.password === 'string') {
+    // Старий тестовий користувач з паролем у відкритому вигляді
+    return { ok: safeEqualStrings(password, user.password), legacy: true };
+  }
+  return { ok: false, legacy: false };
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -325,8 +356,7 @@ app.post('/api/register', function (req, res) {
   if (users.some((u) => u.email === email)) return res.status(409).json({ error: 'Користувач з таким Email вже існує.' });
   if (users.some((u) => phoneKey(u.phone) === phoneKey(d))) return res.status(409).json({ error: 'Цей номер телефону вже зареєстровано.' });
 
-  const pw = hashPassword(password);
-  const user = { id: crypto.randomUUID(), email, name, phone, salt: pw.salt, hash: pw.hash, createdAt: new Date().toISOString() };
+  const user = { id: crypto.randomUUID(), email, name, phone, passwordHash: hashPassword(password), createdAt: new Date().toISOString() };
   users.push(user);
   writeJson(USERS_FILE, users);
   createSession(res, user.id);
@@ -340,10 +370,23 @@ app.post('/api/login', function (req, res) {
   if (!contact || !password) return res.status(400).json({ error: 'Введіть контакт і пароль.' });
 
   const d = digitsOf(contact);
-  const user = readJson(USERS_FILE, []).find(function (u) {
-    return u.email === contact || (!contact.includes('@') && d.length >= 10 && phoneKey(u.phone) === phoneKey(d));
+  const users = readJson(USERS_FILE, []);
+  const user = users.find(function (u) {
+    return String(u.email || '').toLowerCase() === contact ||
+      (!contact.includes('@') && d.length >= 10 && phoneKey(u.phone) === phoneKey(d));
   });
-  if (!user || !checkPassword(password, user)) return res.status(401).json({ error: 'Невірний логін або пароль.' });
+  // Якщо користувача немає, все одно рахуємо scrypt, щоб час відповіді не видавав, чи існує акаунт
+  const check = user ? checkPassword(password, user) : { ok: verifyScrypt(password, DUMMY_SALT, DUMMY_HASH) && false };
+  if (!check.ok) return res.status(401).json({ error: 'Невірний логін або пароль.' });
+
+  // Міграція: після успішного входу зберігаємо пароль лише як "salt:hash"
+  if (check.legacy) {
+    user.passwordHash = hashPassword(password);
+    delete user.password;
+    delete user.salt;
+    delete user.hash;
+    writeJson(USERS_FILE, users);
+  }
 
   createSession(res, user.id);
   res.json({ ok: true, user: publicUser(user) });
