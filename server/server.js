@@ -168,6 +168,70 @@ function stars(n) {
   return '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
 }
 
+/* ---------- Рейтинг товарів з reviews.json ---------- */
+function ratingStats() {
+  const stats = {};
+  readJson(REVIEWS_FILE, []).forEach(function (r) {
+    const rating = Number(r.rating);
+    if (!r.product || !(rating >= 1 && rating <= 5)) return;
+    const s = stats[r.product] || (stats[r.product] = { count: 0, sum: 0 });
+    s.count += 1;
+    s.sum += rating;
+  });
+  return stats;
+}
+
+function ratingFor(stats, slug) {
+  const s = stats[slug];
+  if (!s) return { count: 0, avg: 0 };
+  return { count: s.count, avg: Math.round((s.sum / s.count) * 10) / 10 };
+}
+
+function reviewsWord(n) {
+  const d10 = n % 10, d100 = n % 100;
+  if (d10 === 1 && d100 !== 11) return 'відгук';
+  if (d10 >= 2 && d10 <= 4 && (d100 < 12 || d100 > 14)) return 'відгуки';
+  return 'відгуків';
+}
+
+function ratingLabel(r) {
+  return r.count
+    ? 'Рейтинг ' + r.avg + ' з 5, ' + r.count + ' ' + reviewsWord(r.count)
+    : 'Ще немає відгуків';
+}
+
+// Блок рейтингу на картці товару (той самий формат, що і в статичному HTML)
+function renderCardRating(r) {
+  return (
+    '<div class="product-rating" aria-label="' + ratingLabel(r) + '">' +
+    '<span class="stars" aria-hidden="true">' + stars(Math.round(r.avg)) + '</span>\n' +
+    '              <span class="rating-count">(' + r.count + ')</span>' +
+    '</div>'
+  );
+}
+
+// Замінює статичний рейтинг на всіх картках .product-card сторінки
+function applyCardRatings(html, stats) {
+  return html.replace(/<article class="product-card[\s\S]*?<\/article>/g, function (card) {
+    const m = card.match(/products\/([a-z0-9.-]+)\.html/i);
+    if (!m) return card;
+    const r = ratingFor(stats, m[1]);
+    return card.replace(/<div class="product-rating"[\s\S]*?<\/div>/, () => renderCardRating(r));
+  });
+}
+
+// Підсумок рейтингу під назвою на сторінці продукту
+function renderRatingSummary(r) {
+  const text = r.count
+    ? r.avg.toFixed(1) + ' · ' + r.count + ' ' + reviewsWord(r.count)
+    : 'Ще немає відгуків — залиште перший';
+  return (
+    '<a class="product-rating-summary" href="#reviews" aria-label="' + ratingLabel(r) + '">' +
+    '<span class="ssr-stars" aria-hidden="true">' + stars(Math.round(r.avg)) + '</span> ' +
+    '<span class="product-rating-text">' + text + '</span></a>'
+  );
+}
+
 function renderReviews(req, product, user) {
   const all = readJson(REVIEWS_FILE, [])
     .filter((r) => r.product === product)
@@ -234,7 +298,8 @@ function sendPage(res, file, transform) {
     if (err) return res.status(404).send('Not found');
     html = html.replace('</head>', '  <link rel="stylesheet" href="/css/server.css" />\n</head>');
     res.set('Cache-Control', 'no-store');
-    res.type('html').send(transform(html));
+    // Рейтинги на картках рахуються з reviews.json при кожному запиті
+    res.type('html').send(applyCardRatings(transform(html), ratingStats()));
   });
 }
 
@@ -340,7 +405,17 @@ app.get('/products/:slug.html', function (req, res, next) {
   const file = path.join('products', slug + '.html');
   if (!/^[a-z0-9.-]+$/i.test(slug) || !fs.existsSync(path.join(SITE_DIR, file))) return next();
   const user = currentUser(req);
-  sendPage(res, file, (html) => html.replace('<!--SSR:reviews-->', () => renderReviews(req, slug, user)));
+  const rating = ratingFor(ratingStats(), slug);
+  sendPage(res, file, (html) => html
+    .replace('<!--SSR:rating-->', () => renderRatingSummary(rating))
+    .replace('<!--SSR:reviews-->', () => renderReviews(req, slug, user)));
+});
+
+// Сторінки каталогу: статичний HTML + актуальні рейтинги карток
+app.get(/^\/catalog\/[a-z0-9/-]+\.html$/i, function (req, res, next) {
+  const file = path.normalize(req.path.slice(1));
+  if (!file.startsWith('catalog' + path.sep) || !fs.existsSync(path.join(SITE_DIR, file))) return next();
+  sendPage(res, file, (html) => html);
 });
 
 // Решта файлів сайту — статично
