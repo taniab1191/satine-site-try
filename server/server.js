@@ -1,7 +1,8 @@
 /* SATINÉ — Лабораторна робота №5: локальний сервер (Express)
  * - реєстрація / вхід / вихід (сесія в HttpOnly-cookie, паролі — scrypt);
  * - серверна вставка контенту в index.html, account.html, products/face.cream.html;
- * - відгуки зберігаються у файлі server/data/reviews.json (GET-пагінація, POST-додавання).
+ * - дані (користувачі, сесії, відгуки) — у SQLite server/data/satine.db (див. server/db.js);
+ *   reviews.json — лише стартові відгуки для першого запуску.
  */
 'use strict';
 
@@ -9,32 +10,13 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const db = require('./db');
 
 const PORT = process.env.PORT || 3000;
 const SITE_DIR = path.join(__dirname, '..', 'Satine-site');
-const DATA_DIR = path.join(__dirname, 'data');
-const USERS_FILE = path.join(DATA_DIR, 'users.json');
-const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
-const REVIEWS_FILE = path.join(DATA_DIR, 'reviews.json');
 const COOKIE_NAME = 'satine_sid';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const REVIEWS_PER_PAGE = 3;
-
-/* ---------- Файлове сховище ---------- */
-function readJson(file, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (e) {
-    return fallback;
-  }
-}
-
-function writeJson(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-  fs.renameSync(tmp, file);
-}
 
 /* ---------- Допоміжні функції ---------- */
 function escapeHtml(value) {
@@ -106,8 +88,6 @@ function checkPassword(password, user) {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const digitsOf = (s) => String(s || '').replace(/\D/g, '');
-// Телефон порівнюємо за останніми 10 цифрами: 0951112233 == +380951112233
-const phoneKey = (s) => digitsOf(s).slice(-10);
 
 function publicUser(user) {
   return { id: user.id, name: user.name, email: user.email, phone: user.phone, createdAt: user.createdAt };
@@ -115,32 +95,22 @@ function publicUser(user) {
 
 /* ---------- Сесії ---------- */
 function createSession(res, userId) {
-  const sessions = readJson(SESSIONS_FILE, {});
-  const now = Date.now();
-  Object.keys(sessions).forEach(function (t) {
-    if (sessions[t].expires < now) delete sessions[t];
-  });
   const token = crypto.randomBytes(32).toString('hex');
-  sessions[token] = { userId: userId, expires: now + SESSION_TTL_MS };
-  writeJson(SESSIONS_FILE, sessions);
+  db.createSession(token, userId, Date.now() + SESSION_TTL_MS);
   res.cookie(COOKIE_NAME, token, { httpOnly: true, sameSite: 'lax', maxAge: SESSION_TTL_MS, path: '/' });
 }
 
 function currentUser(req) {
   const token = parseCookies(req.headers.cookie)[COOKIE_NAME];
   if (!token) return null;
-  const session = readJson(SESSIONS_FILE, {})[token];
+  const session = db.getSession(token);
   if (!session || session.expires < Date.now()) return null;
-  return readJson(USERS_FILE, []).find((u) => u.id === session.userId) || null;
+  return db.findUserById(session.userId);
 }
 
 function destroySession(req, res) {
   const token = parseCookies(req.headers.cookie)[COOKIE_NAME];
-  if (token) {
-    const sessions = readJson(SESSIONS_FILE, {});
-    delete sessions[token];
-    writeJson(SESSIONS_FILE, sessions);
-  }
+  if (token) db.deleteSession(token);
   res.clearCookie(COOKIE_NAME, { path: '/' });
 }
 
@@ -199,17 +169,9 @@ function stars(n) {
   return '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
 }
 
-/* ---------- Рейтинг товарів з reviews.json ---------- */
+/* ---------- Рейтинг товарів (SQLite, таблиця reviews) ---------- */
 function ratingStats() {
-  const stats = {};
-  readJson(REVIEWS_FILE, []).forEach(function (r) {
-    const rating = Number(r.rating);
-    if (!r.product || !(rating >= 1 && rating <= 5)) return;
-    const s = stats[r.product] || (stats[r.product] = { count: 0, sum: 0 });
-    s.count += 1;
-    s.sum += rating;
-  });
-  return stats;
+  return db.ratingStats();
 }
 
 function ratingFor(stats, slug) {
@@ -264,12 +226,10 @@ function renderRatingSummary(r) {
 }
 
 function renderReviews(req, product, user) {
-  const all = readJson(REVIEWS_FILE, [])
-    .filter((r) => r.product === product)
-    .sort((a, b) => (a.date < b.date ? 1 : -1));
-  const pages = Math.max(1, Math.ceil(all.length / REVIEWS_PER_PAGE));
+  const total = db.countReviews(product);
+  const pages = Math.max(1, Math.ceil(total / REVIEWS_PER_PAGE));
   const page = Math.min(pages, Math.max(1, parseInt(req.query.page, 10) || 1));
-  const slice = all.slice((page - 1) * REVIEWS_PER_PAGE, page * REVIEWS_PER_PAGE);
+  const slice = db.pageReviews(product, REVIEWS_PER_PAGE, (page - 1) * REVIEWS_PER_PAGE);
 
   const items = slice.length
     ? slice.map(function (r) {
@@ -310,7 +270,7 @@ function renderReviews(req, product, user) {
 
   return (
     '<section id="reviews" class="ssr-reviews" aria-labelledby="reviews-title">' +
-    '<h2 id="reviews-title" class="ssr-reviews-title">Відгуки (' + all.length + ')</h2>' +
+    '<h2 id="reviews-title" class="ssr-reviews-title">Відгуки (' + total + ')</h2>' +
     '<ul class="ssr-review-list">' + items + '</ul>' + nav +
     '<form class="ssr-review-form" action="/api/reviews" method="post">' +
     '<input type="hidden" name="product" value="' + escapeHtml(product) + '" />' +
@@ -352,13 +312,16 @@ app.post('/api/register', function (req, res) {
   if (d.length < 10 || d.length > 13) return res.status(400).json({ error: 'Вкажіть коректний номер телефону.' });
   if (password.length < 8) return res.status(400).json({ error: 'Пароль має містити щонайменше 8 символів.' });
 
-  const users = readJson(USERS_FILE, []);
-  if (users.some((u) => u.email === email)) return res.status(409).json({ error: 'Користувач з таким Email вже існує.' });
-  if (users.some((u) => phoneKey(u.phone) === phoneKey(d))) return res.status(409).json({ error: 'Цей номер телефону вже зареєстровано.' });
+  if (db.findUserByEmail(email)) return res.status(409).json({ error: 'Користувач з таким Email вже існує.' });
+  if (db.findUserByPhone(d)) return res.status(409).json({ error: 'Цей номер телефону вже зареєстровано.' });
 
   const user = { id: crypto.randomUUID(), email, name, phone, passwordHash: hashPassword(password), createdAt: new Date().toISOString() };
-  users.push(user);
-  writeJson(USERS_FILE, users);
+  try {
+    db.insertUser(user);
+  } catch (e) {
+    // UNIQUE(email): одночасна реєстрація з тим самим Email
+    return res.status(409).json({ error: 'Користувач з таким Email вже існує.' });
+  }
   createSession(res, user.id);
   res.status(201).json({ ok: true, user: publicUser(user) });
 });
@@ -370,23 +333,14 @@ app.post('/api/login', function (req, res) {
   if (!contact || !password) return res.status(400).json({ error: 'Введіть контакт і пароль.' });
 
   const d = digitsOf(contact);
-  const users = readJson(USERS_FILE, []);
-  const user = users.find(function (u) {
-    return String(u.email || '').toLowerCase() === contact ||
-      (!contact.includes('@') && d.length >= 10 && phoneKey(u.phone) === phoneKey(d));
-  });
+  const user = db.findUserByEmail(contact) ||
+    (!contact.includes('@') && d.length >= 10 ? db.findUserByPhone(d) : null);
   // Якщо користувача немає, все одно рахуємо scrypt, щоб час відповіді не видавав, чи існує акаунт
   const check = user ? checkPassword(password, user) : { ok: verifyScrypt(password, DUMMY_SALT, DUMMY_HASH) && false };
   if (!check.ok) return res.status(401).json({ error: 'Невірний логін або пароль.' });
 
   // Міграція: після успішного входу зберігаємо пароль лише як "salt:hash"
-  if (check.legacy) {
-    user.passwordHash = hashPassword(password);
-    delete user.password;
-    delete user.salt;
-    delete user.hash;
-    writeJson(USERS_FILE, users);
-  }
+  if (check.legacy) db.setPasswordHash(user.id, hashPassword(password));
 
   createSession(res, user.id);
   res.json({ ok: true, user: publicUser(user) });
@@ -405,7 +359,7 @@ app.get('/api/me', function (req, res) {
   res.json({ user: publicUser(user) });
 });
 
-// POST: новий відгук → записується у reviews.json, далі redirect (PRG)
+// POST: новий відгук → записується в SQLite (таблиця reviews), далі redirect (PRG)
 app.post('/api/reviews', function (req, res) {
   const product = String(req.body.product || '');
   if (!/^[a-z0-9.-]+$/i.test(product) || !fs.existsSync(path.join(SITE_DIR, 'products', product + '.html'))) {
@@ -420,9 +374,7 @@ app.post('/api/reviews', function (req, res) {
   if (!(rating >= 1 && rating <= 5)) return res.redirect(303, back + '?error=rating#reviews');
   if (text.length < 5 || text.length > 500) return res.redirect(303, back + '?error=text#reviews');
 
-  const reviews = readJson(REVIEWS_FILE, []);
-  reviews.push({ id: crypto.randomUUID(), product, name, rating, text, date: new Date().toISOString() });
-  writeJson(REVIEWS_FILE, reviews);
+  db.insertReview({ id: crypto.randomUUID(), product, name, rating, text, date: new Date().toISOString() });
   res.redirect(303, back + '?added=1#reviews');
 });
 
@@ -466,4 +418,5 @@ app.use(express.static(SITE_DIR));
 
 app.listen(PORT, function () {
   console.log('SATINÉ server: http://localhost:' + PORT);
+  console.log('SQLite database: ' + db.DB_FILE);
 });
