@@ -1,3 +1,6 @@
 node_modules/
 server/data/users.json
 server/data/sessions.json
+server/data/satine.db
+server/data/satine.db-wal
+server/data/satine.db-shm
