@@ -179,3 +179,11 @@
 .product-rating-summary:focus-visible .product-rating-text {
   text-decoration: underline;
 }
+
+/* Lab 6: кнопка «Показати ще відгуки» (AJAX) */
+.ssr-more-btn {
+  margin: 14px 0 4px;
+}
+.ssr-more-btn[hidden] {
+  display: none;
+}

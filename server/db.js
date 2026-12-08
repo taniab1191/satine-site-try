@@ -47,6 +47,17 @@ db.exec(`
     date    TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_reviews_product_date ON reviews(product, date DESC);
+
+  -- Lab 6: «Обрані» користувача (REST /api/favorites)
+  CREATE TABLE IF NOT EXISTS favorites (
+    user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    url      TEXT NOT NULL,            -- products/<slug>.html
+    title    TEXT NOT NULL,
+    price    TEXT NOT NULL DEFAULT '',
+    img      TEXT NOT NULL DEFAULT '',
+    added_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, url)
+  );
 `);
 
 const phoneKey = (s) => String(s || '').replace(/\D/g, '').slice(-10);
@@ -125,7 +136,12 @@ const q = {
   countReviews: db.prepare('SELECT COUNT(*) AS n FROM reviews WHERE product = ?'),
   pageReviews: db.prepare('SELECT * FROM reviews WHERE product = ? ORDER BY date DESC LIMIT ? OFFSET ?'),
   insertReview: db.prepare('INSERT INTO reviews (id, product, name, rating, text, date) VALUES (?, ?, ?, ?, ?, ?)'),
-  ratingStats: db.prepare('SELECT product, COUNT(*) AS count, SUM(rating) AS sum FROM reviews GROUP BY product')
+  ratingStats: db.prepare('SELECT product, COUNT(*) AS count, SUM(rating) AS sum FROM reviews GROUP BY product'),
+  productRating: db.prepare('SELECT COUNT(*) AS count, SUM(rating) AS sum FROM reviews WHERE product = ?'),
+  favorites: db.prepare('SELECT url, title, price, img, added_at FROM favorites WHERE user_id = ? ORDER BY added_at'),
+  addFavorite: db.prepare(`INSERT OR IGNORE INTO favorites (user_id, url, title, price, img, added_at)
+                           VALUES (?, ?, ?, ?, ?, ?)`),
+  removeFavorite: db.prepare('DELETE FROM favorites WHERE user_id = ? AND url = ?')
 };
 
 module.exports = {
@@ -156,5 +172,15 @@ module.exports = {
       stats[row.product] = { count: Number(row.count), sum: Number(row.sum) };
     });
     return stats;
-  }
+  },
+  productRating: function (product) {
+    const row = q.productRating.get(product);
+    return { count: Number(row.count), sum: Number(row.sum || 0) };
+  },
+
+  listFavorites: (userId) => q.favorites.all(userId).map(function (r) {
+    return { url: r.url, title: r.title, price: r.price, img: r.img, addedAt: r.added_at };
+  }),
+  addFavorite: (userId, f) => q.addFavorite.run(userId, f.url, f.title, f.price, f.img, new Date().toISOString()),
+  removeFavorite: (userId, url) => q.removeFavorite.run(userId, url)
 };

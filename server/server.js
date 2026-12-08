@@ -225,24 +225,27 @@ function renderRatingSummary(r) {
   );
 }
 
+const EMPTY_REVIEWS_ITEM = '<li class="ssr-review ssr-review-empty">Відгуків ще немає — будьте першими!</li>';
+
+// Один відгук <li> — спільний для серверного рендеру сторінки та /api/reviews/fragment
+function renderReviewItem(r) {
+  const date = new Date(r.date).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' });
+  return (
+    '<li class="ssr-review" data-review-id="' + escapeHtml(r.id) + '">' +
+    '<p class="ssr-review-head"><strong>' + escapeHtml(r.name) + '</strong> ' +
+    '<span class="ssr-stars" aria-label="Оцінка ' + r.rating + ' з 5">' + stars(r.rating) + '</span> ' +
+    '<time datetime="' + escapeHtml(r.date) + '">' + date + '</time></p>' +
+    '<p class="ssr-review-text">' + escapeHtml(r.text) + '</p></li>'
+  );
+}
+
 function renderReviews(req, product, user) {
   const total = db.countReviews(product);
   const pages = Math.max(1, Math.ceil(total / REVIEWS_PER_PAGE));
   const page = Math.min(pages, Math.max(1, parseInt(req.query.page, 10) || 1));
   const slice = db.pageReviews(product, REVIEWS_PER_PAGE, (page - 1) * REVIEWS_PER_PAGE);
 
-  const items = slice.length
-    ? slice.map(function (r) {
-        const date = new Date(r.date).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' });
-        return (
-          '<li class="ssr-review">' +
-          '<p class="ssr-review-head"><strong>' + escapeHtml(r.name) + '</strong> ' +
-          '<span class="ssr-stars" aria-label="Оцінка ' + r.rating + ' з 5">' + stars(r.rating) + '</span> ' +
-          '<time datetime="' + escapeHtml(r.date) + '">' + date + '</time></p>' +
-          '<p class="ssr-review-text">' + escapeHtml(r.text) + '</p></li>'
-        );
-      }).join('')
-    : '<li class="ssr-review">Відгуків ще немає — будьте першими!</li>';
+  const items = slice.length ? slice.map(renderReviewItem).join('') : EMPTY_REVIEWS_ITEM;
 
   // Пагінація: звичайні GET-посилання ?page=N, сторінку рендерить сервер
   let nav = '';
@@ -269,7 +272,9 @@ function renderReviews(req, product, user) {
   }).join('');
 
   return (
-    '<section id="reviews" class="ssr-reviews" aria-labelledby="reviews-title">' +
+    '<section id="reviews" class="ssr-reviews" aria-labelledby="reviews-title"' +
+    ' data-product="' + escapeHtml(product) + '" data-page="' + page + '" data-pages="' + pages + '"' +
+    ' data-limit="' + REVIEWS_PER_PAGE + '" data-total="' + total + '">' +
     '<h2 id="reviews-title" class="ssr-reviews-title">Відгуки (' + total + ')</h2>' +
     '<ul class="ssr-review-list">' + items + '</ul>' + nav +
     '<form class="ssr-review-form" action="/api/reviews" method="post">' +
@@ -280,7 +285,9 @@ function renderReviews(req, product, user) {
     '<div class="ssr-star-row">' + starInputs + '</div></fieldset>' +
     '<label class="ssr-label">Відгук <textarea name="text" class="ssr-input" rows="3" required minlength="5" maxlength="500"></textarea></label>' +
     '<button type="submit" class="ssr-btn">Надіслати відгук</button>' +
-    '</form></section>'
+    '</form></section>' +
+    // Lab 6: AJAX «Показати ще» та надсилання відгуку без перезавантаження
+    '<script src="/js/reviews.js" defer></script>'
   );
 }
 
@@ -359,23 +366,126 @@ app.get('/api/me', function (req, res) {
   res.json({ user: publicUser(user) });
 });
 
-// POST: новий відгук → записується в SQLite (таблиця reviews), далі redirect (PRG)
+/* ---------- Lab 6: REST API відгуків ---------- */
+function isProduct(slug) {
+  return /^[a-z0-9.-]+$/i.test(slug) && fs.existsSync(path.join(SITE_DIR, 'products', slug + '.html'));
+}
+
+function clampInt(value, def, min, max) {
+  const n = parseInt(value, 10);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
+}
+
+function ratingJson(product) {
+  const s = db.productRating(product);
+  return { average: s.count ? Math.round((s.sum / s.count) * 10) / 10 : 0, count: s.count };
+}
+
+function reviewsPage(req) {
+  const product = String(req.query.product || '');
+  const limit = clampInt(req.query.limit, REVIEWS_PER_PAGE, 1, 50);
+  const total = db.countReviews(product);
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const page = clampInt(req.query.page, 1, 1, Number.MAX_SAFE_INTEGER);
+  const reviews = page <= pages ? db.pageReviews(product, limit, (page - 1) * limit) : [];
+  return { product, reviews, pagination: { page, limit, total, pages, hasMore: page < pages } };
+}
+
+// GET /api/reviews?product=face.cream&page=1&limit=3 → JSON
+app.get('/api/reviews', function (req, res) {
+  if (!isProduct(String(req.query.product || ''))) return res.status(400).json({ error: 'Невідомий продукт.' });
+  const data = reviewsPage(req);
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    product: data.product,
+    reviews: data.reviews.map((r) => ({ id: r.id, name: r.name, rating: r.rating, text: r.text, date: r.date })),
+    pagination: data.pagination,
+    rating: ratingJson(data.product)
+  });
+});
+
+// GET /api/reviews/fragment?product=face.cream&page=2 → HTML-фрагмент <li> для «Показати ще»
+app.get('/api/reviews/fragment', function (req, res) {
+  if (!isProduct(String(req.query.product || ''))) return res.status(400).type('html').send('');
+  const data = reviewsPage(req);
+  const rating = ratingJson(data.product);
+  res.set({
+    'Cache-Control': 'no-store',
+    'X-Total-Count': String(data.pagination.total),
+    'X-Page': String(data.pagination.page),
+    'X-Has-More': String(data.pagination.hasMore),
+    'X-Rating-Average': String(rating.average)
+  });
+  const html = data.reviews.length
+    ? data.reviews.map(renderReviewItem).join('')
+    : (data.pagination.total ? '' : EMPTY_REVIEWS_ITEM);
+  res.type('html').send(html);
+});
+
+// POST /api/reviews — HTML-форма (redirect, PRG) або JSON (fetch) → 201 + JSON
 app.post('/api/reviews', function (req, res) {
+  const wantsJson = req.is('json') || /application\/json/.test(req.get('accept') || '');
   const product = String(req.body.product || '');
-  if (!/^[a-z0-9.-]+$/i.test(product) || !fs.existsSync(path.join(SITE_DIR, 'products', product + '.html'))) {
-    return res.status(400).send('Невідомий продукт.');
+  if (!isProduct(product)) {
+    return wantsJson ? res.status(400).json({ error: 'Невідомий продукт.' }) : res.status(400).send('Невідомий продукт.');
   }
   const back = '/products/' + product + '.html';
   const name = String(req.body.name || '').trim();
   const text = String(req.body.text || '').trim();
   const rating = parseInt(req.body.rating, 10);
 
-  if (name.length < 2 || name.length > 40) return res.redirect(303, back + '?error=name#reviews');
-  if (!(rating >= 1 && rating <= 5)) return res.redirect(303, back + '?error=rating#reviews');
-  if (text.length < 5 || text.length > 500) return res.redirect(303, back + '?error=text#reviews');
+  let error = null;
+  if (name.length < 2 || name.length > 40) error = 'name';
+  else if (!(rating >= 1 && rating <= 5)) error = 'rating';
+  else if (text.length < 5 || text.length > 500) error = 'text';
 
-  db.insertReview({ id: crypto.randomUUID(), product, name, rating, text, date: new Date().toISOString() });
-  res.redirect(303, back + '?added=1#reviews');
+  if (error) {
+    if (!wantsJson) return res.redirect(303, back + '?error=' + error + '#reviews');
+    const messages = { name: 'Вкажіть ім’я (2–40 символів).', text: 'Відгук має містити 5–500 символів.', rating: 'Оберіть оцінку від 1 до 5.' };
+    return res.status(400).json({ error: messages[error], field: error });
+  }
+
+  const review = { id: crypto.randomUUID(), product, name, rating, text, date: new Date().toISOString() };
+  db.insertReview(review);
+  if (!wantsJson) return res.redirect(303, back + '?added=1#reviews');
+  res.status(201).json({ review, rating: ratingJson(product), html: renderReviewItem(review) });
+});
+
+/* ---------- Lab 6: REST API «Обрані» (потрібен вхід, cookie satine_sid) ---------- */
+function cleanFavorite(body) {
+  const url = String(body.url || '').replace(/^\/+/, '');
+  const m = url.match(/^products\/([a-z0-9.-]+)\.html$/i);
+  if (!m || !isProduct(m[1])) return null;
+  const img = String(body.img || '');
+  return {
+    url,
+    title: String(body.title || '').trim().slice(0, 80) || m[1],
+    price: String(body.price || '').trim().slice(0, 20),
+    img: /^img\/[^<>"'\\]+$/.test(img) ? img.slice(0, 200) : ''
+  };
+}
+
+app.get('/api/favorites', function (req, res) {
+  const user = currentUser(req);
+  if (!user) return res.status(401).json({ error: 'Не авторизовано.' });
+  res.set('Cache-Control', 'no-store');
+  res.json({ favorites: db.listFavorites(user.id) });
+});
+
+// POST /api/favorites { action: "add" | "remove" | "toggle", url, title, price, img }
+app.post('/api/favorites', function (req, res) {
+  const user = currentUser(req);
+  if (!user) return res.status(401).json({ error: 'Не авторизовано.' });
+  const fav = cleanFavorite(req.body || {});
+  if (!fav) return res.status(400).json({ error: 'Невідомий товар.' });
+  const action = String((req.body || {}).action || 'toggle');
+  if (!['add', 'remove', 'toggle'].includes(action)) return res.status(400).json({ error: 'Невідома дія.' });
+
+  const exists = db.listFavorites(user.id).some((f) => f.url === fav.url);
+  const add = action === 'add' || (action === 'toggle' && !exists);
+  if (add) db.addFavorite(user.id, fav);
+  else db.removeFavorite(user.id, fav.url);
+  res.json({ url: fav.url, active: add, favorites: db.listFavorites(user.id) });
 });
 
 // Сторінки з серверною вставкою контенту
