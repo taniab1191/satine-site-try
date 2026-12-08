@@ -249,6 +249,12 @@
   opacity: 0.75;
 }
 
+/* Ховаємо вбудовану кнопку «око» браузера Edge, щоб не було двох іконок */
+.acc-password-input::-ms-reveal,
+.acc-password-input::-ms-clear {
+  display: none;
+}
+
 .acc-password-input:focus {
   outline: none;
 }
