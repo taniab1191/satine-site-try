@@ -1,7 +1,4 @@
-/* SATINÉ — сховище SQLite (вбудований модуль node:sqlite, Node.js 22.13+).
- * База: server/data/satine.db. Таблиці: users, sessions, reviews.
- * При першому запуску відгуки заповнюються з reviews.json, а users.json /
- * sessions.json (якщо лишилися від попередньої версії) імпортуються. */
+// SQLite через вбудований node:sqlite (Node 22.13+), файл server/data/satine.db
 'use strict';
 
 const fs = require('fs');
@@ -25,8 +22,8 @@ db.exec(`
     phone           TEXT NOT NULL,
     phone_key       TEXT NOT NULL,
     password_hash   TEXT,            -- "salt:hash" (scrypt, hex)
-    legacy_password TEXT,            -- старий пароль у відкритому вигляді (лише імпорт, мігрується при вході)
-    legacy_salt     TEXT,            -- старий формат: окремі salt / hash (мігрується при вході)
+    legacy_password TEXT,            -- старі формати, переписуються при вході
+    legacy_salt     TEXT,
     legacy_hash     TEXT,
     created_at      TEXT NOT NULL
   );
@@ -48,7 +45,6 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_reviews_product_date ON reviews(product, date DESC);
 
-  -- Lab 6: «Обрані» користувача (REST /api/favorites)
   CREATE TABLE IF NOT EXISTS favorites (
     user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     url      TEXT NOT NULL,            -- products/<slug>.html
@@ -70,7 +66,7 @@ function readJsonFile(name, fallback) {
   }
 }
 
-/* ---------- Початкове заповнення / імпорт ---------- */
+// перший запуск: стартові відгуки з reviews.json + імпорт старих users/sessions.json
 function seed() {
   if (db.prepare('SELECT COUNT(*) AS n FROM reviews').get().n === 0) {
     const insert = db.prepare('INSERT OR IGNORE INTO reviews (id, product, name, rating, text, date) VALUES (?, ?, ?, ?, ?, ?)');
@@ -107,8 +103,6 @@ function seed() {
 }
 seed();
 
-/* ---------- Користувачі ---------- */
-// Повертає об'єкт у тому ж форматі, що й раніше в users.json
 function toUser(row) {
   if (!row) return null;
   const user = { id: row.id, email: row.email, name: row.name, phone: row.phone, createdAt: row.created_at };

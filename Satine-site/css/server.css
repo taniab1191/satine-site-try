@@ -1,4 +1,4 @@
-/* SATINÉ — Lab 5: стилі для фрагментів, які вставляє сервер */
+/* стилі для блоків, які вставляє сервер */
 .ssr-greeting {
   padding: 28px 0;
   background-color: var(--bg-accent);
@@ -112,7 +112,7 @@
   font-size: 16px;
 }
 
-/* Інтерактивний рейтинг 1–5 у формі відгуку */
+/* зірки у формі відгуку */
 .ssr-star-input {
   margin: 0 0 10px;
   padding: 0;
@@ -139,7 +139,7 @@
 .ssr-star-row input:checked ~ label {
   color: var(--olive);
 }
-/* Під час наведення підсвічуємо зірки до курсора, а не обрану оцінку */
+/* при наведенні — підсвітка до курсора */
 .ssr-star-row:hover input ~ label {
   color: var(--bg-accent);
 }
@@ -164,7 +164,7 @@
   border-radius: 4px;
 }
 
-/* Підсумок рейтингу під назвою продукту (рахує сервер з reviews.json) */
+/* рейтинг під назвою товару */
 .product-rating-summary {
   display: inline-block;
   margin: 4px 0 14px;
@@ -180,7 +180,7 @@
   text-decoration: underline;
 }
 
-/* Lab 6: кнопка «Показати ще відгуки» (AJAX) */
+
 .ssr-more-btn {
   margin: 14px 0 4px;
 }

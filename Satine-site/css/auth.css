@@ -243,7 +243,7 @@
   opacity: 1;
 }
 
-/* Ховаємо вбудовану кнопку «око» браузера Edge, щоб не було двох іконок */
+/* Edge малює своє «око», ховаємо */
 .auth-password-input::-ms-reveal,
 .auth-password-input::-ms-clear {
   display: none;

@@ -1,8 +1,4 @@
-/* SATINÉ — Lab 6: React-маршрути особистого кабінету (account.html).
- * #/profile, #/addresses, #/favorites, #/password, #/orders, #/weather.
- * Меню та активний розділ рендерить React; вміст розділів — наявна розмітка
- * (форми, «Обрані», Skin Weather), тому їхні обробники працюють як раніше.
- * Без React (CDN недоступний) лишається звичайне перемикання з accaount.js. */
+// Lab 6: React-маршрути кабінету (#/profile, #/favorites, #/weather ...)
 (function () {
   'use strict';
 
@@ -26,18 +22,17 @@
     var panel = document.querySelector('.account-panel-box');
     if (!oldNav || !panel) return;
 
-    // Пункти меню беремо з наявних кнопок (іконки, підписи, розділи)
     var items = Array.prototype.map.call(oldNav.querySelectorAll('.account-nav-btn'), function (btn) {
       var section = document.getElementById(btn.getAttribute('data-section'));
       return {
         path: ROUTES[btn.getAttribute('data-section')],
         label: btn.querySelector('.acc-nav-label').textContent,
-        iconHtml: btn.querySelector('.acc-nav-icon').innerHTML, // статична SVG-розмітка сторінки
+        iconHtml: btn.querySelector('.acc-nav-icon').innerHTML,
         section: section
       };
     }).filter(function (item) { return item.path && item.section; });
 
-    // Розділи переносимо у приховане сховище; активний рендерить маршрут
+    // секції ховаємо в stash, активну показує маршрут
     var stash = document.createElement('div');
     stash.hidden = true;
     stash.className = 'account-route-stash';

@@ -3,7 +3,7 @@
 
   const STORAGE_KEY = 'satine_cart_v2';
 
-  // Прибираємо старі ключі кошика, щоб застарілі товари не з'являлися в кошику
+  // старі ключі кошика (див. cart.js)
   try {
     localStorage.removeItem('satine_cart_items');
     localStorage.removeItem('satine_gift');

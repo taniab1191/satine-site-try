@@ -1,8 +1,4 @@
-/* SATINÉ — Lab 6: AJAX-відгуки на сторінці продукту.
- * - «Показати ще»: GET /api/reviews/fragment?product=...&page=N (HTML-фрагмент);
- * - надсилання відгуку: POST /api/reviews (JSON) без перезавантаження сторінки;
- * - оновлення лічильника та рейтингу: GET /api/reviews?product=... (JSON).
- * Скрипт підключає сервер; без JS працюють звичайні посилання ?page=N і форма. */
+// Lab 6: «Показати ще» і відправка відгуку через fetch
 (function () {
   'use strict';
 
@@ -36,7 +32,6 @@
     var title = section.querySelector('.ssr-reviews-title');
     var form = section.querySelector('.ssr-review-form');
 
-    // Кнопка «Показати ще» замість посилань на сторінки
     var more = document.createElement('button');
     more.type = 'button';
     more.className = 'ssr-btn ssr-more-btn';
@@ -135,7 +130,7 @@
           setStatus(status, 'Дякуємо! Відгук додано.', 'success');
           form.elements.text.value = '';
           updateRating(body.rating);
-          // Новий відгук — перший; перезавантажуємо першу сторінку списку
+          // новий відгук буде першим, тому просто перезавантажуємо 1 сторінку
           return loadPage(1, true);
         })
         .catch(function (err) {
