@@ -1,13 +1,24 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'satine_cart_items';
+  const STORAGE_KEY = 'satine_cart_v2';
+
+  // Прибираємо старі ключі кошика, щоб застарілі товари не з'являлися в кошику
+  try {
+    localStorage.removeItem('satine_cart_items');
+    localStorage.removeItem('satine_gift');
+  } catch (e) { /* Ігноруємо помилки сховища */ }
+
+  function isValidItem(item) {
+    return item && typeof item.title === 'string' && item.title &&
+      Number(item.price) > 0 && Number(item.qty) > 0;
+  }
 
   function getCartItems() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed) ? parsed.filter(isValidItem) : [];
     } catch (e) {
       return [];
     }

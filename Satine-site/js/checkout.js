@@ -1,7 +1,8 @@
 (function () {
   'use strict';
 
-  var STORAGE_KEY = 'satine_cart_items';
+  var STORAGE_KEY = 'satine_cart_v2';
+  var GIFT_KEY = 'satine_gift_v2';
 
   // Зберігаємо лише хеш промокоду, а не сам код
   var PROMO_HASH = 'ycthm2zli0';
@@ -21,7 +22,7 @@
     try {
       var items = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
       return Array.isArray(items) ? items.filter(function (item) {
-        return item && item.title && Number(item.qty) > 0;
+        return item && item.title && Number(item.price) > 0 && Number(item.qty) > 0;
       }) : [];
     } catch (error) {
       return [];
@@ -91,7 +92,7 @@
 
     renderItems();
     var gifts = { 'face-cream': 'Face Cream', 'intensive-gel': 'Intensive Gel Cleanser' };
-    var gift = gifts[localStorage.getItem('satine_gift')];
+    var gift = gifts[localStorage.getItem(GIFT_KEY)];
     if (gift && items.length && itemsEl) {
       var giftLine = document.createElement('p');
       giftLine.className = 'summary-item-meta';
@@ -121,7 +122,7 @@
           return;
         }
         localStorage.removeItem(STORAGE_KEY);
-        localStorage.removeItem('satine_gift');
+        localStorage.removeItem(GIFT_KEY);
         items = [];
         window.dispatchEvent(new Event('storage'));
         if (successOverlay) {
