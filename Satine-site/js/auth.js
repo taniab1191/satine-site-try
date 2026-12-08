@@ -50,6 +50,23 @@
     return true;
   }
 
+  // Lab 5: запит до локального сервера (лише коли сайт відкрито через http://)
+  const HAS_SERVER = window.location.protocol.indexOf('http') === 0;
+
+  function postJson(url, data) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(data)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (!res.ok) throw new Error(body.error || 'Помилка сервера.');
+        return body;
+      });
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     // 1. Показати / приховати пароль по кліку на іконку "ока"
     const eyeButtons = document.querySelectorAll('.auth-eye-btn');
@@ -144,10 +161,23 @@
 
         if (!okContact || !okPass) return;
 
-        setStatus(loginStatus, 'Дані перевірено. Переходимо до акаунту...', 'is-success');
-        window.setTimeout(function () {
-          window.location.href = 'account.html';
-        }, 350);
+        if (!HAS_SERVER) {
+          setStatus(loginStatus, 'Дані перевірено. Переходимо до акаунту...', 'is-success');
+          window.setTimeout(function () {
+            window.location.href = 'account.html';
+          }, 350);
+          return;
+        }
+
+        setStatus(loginStatus, 'Перевіряємо дані...', null);
+        postJson('/api/login', { contact: loginContact.value.trim(), password: loginPassword.value })
+          .then(function () {
+            setStatus(loginStatus, 'Вхід виконано. Переходимо до акаунту...', 'is-success');
+            window.location.href = 'account.html';
+          })
+          .catch(function (err) {
+            setStatus(loginStatus, err.message, 'is-error');
+          });
       });
     }
 
@@ -186,7 +216,25 @@
         const okPass = validatePassword(regPassword, regStatus, 8);
         if (!okPass) return;
 
-        setStatus(regStatus, 'Реєстрацію виконано успішно.', 'is-success');
+        if (!HAS_SERVER) {
+          setStatus(regStatus, 'Реєстрацію виконано успішно.', 'is-success');
+          return;
+        }
+
+        setStatus(regStatus, 'Створюємо акаунт...', null);
+        postJson('/api/register', {
+          email: regEmail.value.trim(),
+          name: regName.value.trim(),
+          phone: regPhone.value.trim(),
+          password: regPassword.value
+        })
+          .then(function () {
+            setStatus(regStatus, 'Реєстрацію виконано успішно. Переходимо до акаунту...', 'is-success');
+            window.location.href = 'account.html';
+          })
+          .catch(function (err) {
+            setStatus(regStatus, err.message, 'is-error');
+          });
       });
     }
   });
