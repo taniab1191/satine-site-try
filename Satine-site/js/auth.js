@@ -50,7 +50,7 @@
     return true;
   }
 
-  // Lab 5: запит до локального сервера (лише коли сайт відкрито через http://)
+  // Lab 5: якщо відкрито через сервер — шлемо форми на /api
   const HAS_SERVER = window.location.protocol.indexOf('http') === 0;
 
   function postJson(url, data) {

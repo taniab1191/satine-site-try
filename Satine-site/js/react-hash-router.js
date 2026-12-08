@@ -1,7 +1,4 @@
-/* SATINÉ — Lab 6: мінімальний хеш-роутер для React (без збірки, React 18 UMD).
- * API за зразком react-router: HashRouter, Routes, Route, NavLink, Navigate, useRoute.
- * Маршрут береться з location.hash ("#/favorites" → "/favorites"); зміна маршруту
- * лише оновлює hash — сторінка не перезавантажується. */
+// Простий hash-роутер для React без збірки (API як у react-router)
 (function () {
   'use strict';
   if (!window.React) return;
@@ -32,7 +29,7 @@
         window.history.replaceState(window.history.state, '', hash);
         setPath(to);
       } else if (window.location.hash !== hash) {
-        window.location.hash = hash; // викликає hashchange → setPath
+        window.location.hash = hash;
       }
     }, []);
 
@@ -43,10 +40,9 @@
     return React.useContext(RouterContext);
   }
 
-  // Route — лише опис маршруту; рендерить Routes
   function Route() { return null; }
 
-  // Рендерить перший <Route path> що збігається з поточним шляхом ("*" — будь-який)
+  // перший Route що підходить, "*" — будь-який
   function Routes(props) {
     var path = useRoute().path;
     var match = null;
@@ -65,7 +61,6 @@
     return null;
   }
 
-  // Посилання на маршрут: href="#/to", клас активності як у NavLink з react-router
   function NavLink(props) {
     var route = useRoute();
     var active = route.path === props.to;
@@ -87,8 +82,7 @@
     return h('a', rest, props.children);
   }
 
-  // Монтує вже наявний DOM-вузол (секцію, картку) у React-контейнер на час маршруту,
-  // а після виходу повертає його в «сховище». Обробники подій вузла зберігаються.
+  // переносить готові DOM-вузли в React-контейнер (обробники подій лишаються)
   function DomNodes(props) {
     var ref = React.useRef(null);
     React.useLayoutEffect(function () {

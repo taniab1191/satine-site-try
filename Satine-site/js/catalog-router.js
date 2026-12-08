@@ -1,7 +1,4 @@
-/* SATINÉ — Lab 6: React-маршрути категорій каталогу (catalog/products.html).
- * #/all, #/face, #/body, #/hair — фільтрують картки без перезавантаження сторінки.
- * Картки — наявна розмітка (data-category), тож кнопки ♡ «Обрані» та «В кошик»
- * працюють як раніше. Без React сторінка показує всі товари, як до змін. */
+// Lab 6: React-маршрути категорій каталогу (#/all, #/face, #/body, #/hair)
 (function () {
   'use strict';
 
@@ -29,14 +26,12 @@
       }
     });
 
-    // Сховище для карток поза поточним маршрутом
     var stash = document.createElement('div');
     stash.hidden = true;
     stash.className = 'catalog-route-stash';
     document.body.appendChild(stash);
     cards.forEach(function (card) { stash.appendChild(card); });
 
-    // React керує сіткою: замінюємо статичну секцію на корінь застосунку
     var host = document.createElement('div');
     host.className = 'catalog-router';
     grid.replaceWith(host);

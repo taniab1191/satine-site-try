@@ -1,9 +1,4 @@
-/* SATINÉ — Лабораторна робота №5: локальний сервер (Express)
- * - реєстрація / вхід / вихід (сесія в HttpOnly-cookie, паролі — scrypt);
- * - серверна вставка контенту в index.html, account.html, products/face.cream.html;
- * - дані (користувачі, сесії, відгуки) — у SQLite server/data/satine.db (див. server/db.js);
- *   reviews.json — лише стартові відгуки для першого запуску.
- */
+// SATINÉ — сервер для лаб 5–6 (Express + SQLite, див. db.js)
 'use strict';
 
 const express = require('express');
@@ -20,7 +15,6 @@ const COOKIE_NAME = 'satine_sid';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const REVIEWS_PER_PAGE = 3;
 
-/* ---------- Допоміжні функції ---------- */
 function escapeHtml(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;')
@@ -45,7 +39,6 @@ function parseCookies(header) {
   return out;
 }
 
-/* ---------- Паролі: scrypt + випадкова сіль, формат "salt:hash" (hex) ---------- */
 const SCRYPT_KEYLEN = 64;
 
 function hashPassword(password) {
@@ -64,25 +57,24 @@ function verifyScrypt(password, salt, hashHex) {
   return attempt.length === stored.length && crypto.timingSafeEqual(attempt, stored);
 }
 
-// Порівняння рядків за сталий час (для старих паролів у відкритому вигляді)
+// для старих паролів у відкритому вигляді
 function safeEqualStrings(a, b) {
   const da = crypto.createHash('sha256').update(String(a)).digest();
   const db = crypto.createHash('sha256').update(String(b)).digest();
   return crypto.timingSafeEqual(da, db);
 }
 
-// Повертає { ok, legacy }: legacy = true, якщо запис треба перевести у формат "salt:hash"
+// legacy = true -> після входу переписуємо в salt:hash
 function checkPassword(password, user) {
   if (typeof user.passwordHash === 'string' && user.passwordHash.includes(':')) {
     const parts = user.passwordHash.split(':');
     return { ok: verifyScrypt(password, parts[0], parts[1]), legacy: false };
   }
   if (user.salt && user.hash) {
-    // Попередній формат цього сервера: окремі поля salt і hash
+    // старий формат: окремі salt і hash
     return { ok: verifyScrypt(password, user.salt, user.hash), legacy: true };
   }
   if (typeof user.password === 'string') {
-    // Старий тестовий користувач з паролем у відкритому вигляді
     return { ok: safeEqualStrings(password, user.password), legacy: true };
   }
   return { ok: false, legacy: false };
@@ -95,7 +87,6 @@ function publicUser(user) {
   return { id: user.id, name: user.name, email: user.email, phone: user.phone, createdAt: user.createdAt };
 }
 
-/* ---------- Сесії ---------- */
 function createSession(res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
   db.createSession(token, userId, Date.now() + SESSION_TTL_MS);
@@ -116,13 +107,12 @@ function destroySession(req, res) {
   res.clearCookie(COOKIE_NAME, { path: '/' });
 }
 
-/* ---------- Серверний рендер фрагментів ---------- */
 function kyivHour() {
   return Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Europe/Kyiv' }).format(new Date()));
 }
 
 function timeOfDay(req) {
-  // ?time=morning|day|evening|night — щоб перевірити всі варіанти без очікування
+  // ?time=night і т.д. — щоб потестити без очікування
   const forced = String(req.query.time || '');
   if (['morning', 'day', 'evening', 'night'].includes(forced)) return forced;
   const h = kyivHour();
@@ -171,7 +161,6 @@ function stars(n) {
   return '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
 }
 
-/* ---------- Рейтинг товарів (SQLite, таблиця reviews) ---------- */
 function ratingStats() {
   return db.ratingStats();
 }
@@ -195,7 +184,6 @@ function ratingLabel(r) {
     : 'Ще немає відгуків';
 }
 
-// Блок рейтингу на картці товару (той самий формат, що і в статичному HTML)
 function renderCardRating(r) {
   return (
     '<div class="product-rating" aria-label="' + ratingLabel(r) + '">' +
@@ -205,7 +193,6 @@ function renderCardRating(r) {
   );
 }
 
-// Замінює статичний рейтинг на всіх картках .product-card сторінки
 function applyCardRatings(html, stats) {
   return html.replace(/<article class="product-card[\s\S]*?<\/article>/g, function (card) {
     const m = card.match(/products\/([a-z0-9.-]+)\.html/i);
@@ -215,7 +202,6 @@ function applyCardRatings(html, stats) {
   });
 }
 
-// Підсумок рейтингу під назвою на сторінці продукту
 function renderRatingSummary(r) {
   const text = r.count
     ? r.avg.toFixed(1) + ' · ' + r.count + ' ' + reviewsWord(r.count)
@@ -229,7 +215,7 @@ function renderRatingSummary(r) {
 
 const EMPTY_REVIEWS_ITEM = '<li class="ssr-review ssr-review-empty">Відгуків ще немає — будьте першими!</li>';
 
-// Один відгук <li> — спільний для серверного рендеру сторінки та /api/reviews/fragment
+// використовується і на сторінці, і в /api/reviews/fragment
 function renderReviewItem(r) {
   const date = new Date(r.date).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' });
   return (
@@ -249,7 +235,6 @@ function renderReviews(req, product, user) {
 
   const items = slice.length ? slice.map(renderReviewItem).join('') : EMPTY_REVIEWS_ITEM;
 
-  // Пагінація: звичайні GET-посилання ?page=N, сторінку рендерить сервер
   let nav = '';
   if (pages > 1) {
     nav = '<nav class="ssr-pages" aria-label="Сторінки відгуків">';
@@ -266,7 +251,7 @@ function renderReviews(req, product, user) {
     ? '<p class="ssr-form-status is-error" role="alert">' + errors[req.query.error] + '</p>'
     : req.query.added ? '<p class="ssr-form-status is-success" role="status">Дякуємо! Відгук додано.</p>' : '';
 
-  // Інтерактивні зірки 1–5: радіокнопки у зворотному порядку + CSS (працює і без JS)
+  // зірки в зворотному порядку, бо CSS підсвічує через ~ (наступних сусідів)
   const starInputs = [5, 4, 3, 2, 1].map(function (n) {
     const id = 'rate-' + n;
     return '<input type="radio" id="' + id + '" name="rating" value="' + n + '"' + (n === 5 ? ' checked' : '') + ' />' +
@@ -288,7 +273,6 @@ function renderReviews(req, product, user) {
     '<label class="ssr-label">Відгук <textarea name="text" class="ssr-input" rows="3" required minlength="5" maxlength="500"></textarea></label>' +
     '<button type="submit" class="ssr-btn">Надіслати відгук</button>' +
     '</form></section>' +
-    // Lab 6: AJAX «Показати ще» та надсилання відгуку без перезавантаження
     '<script src="/js/reviews.js" defer></script>'
   );
 }
@@ -298,17 +282,15 @@ function sendPage(res, file, transform) {
     if (err) return res.status(404).send('Not found');
     html = html.replace('</head>', '  <link rel="stylesheet" href="/css/server.css" />\n</head>');
     res.set('Cache-Control', 'no-store');
-    // Рейтинги на картках рахуються з reviews.json при кожному запиті
     res.type('html').send(applyCardRatings(transform(html), ratingStats()));
   });
 }
 
-/* ---------- Застосунок ---------- */
 const app = express();
 app.use(express.json({ limit: '20kb' }));
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 
-// Документація REST API: специфікація OpenAPI та інтерактивний Swagger UI
+// Swagger UI
 app.get('/api/openapi.json', function (req, res) {
   res.json(openapi);
 });
@@ -317,7 +299,6 @@ app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openapi, {
   swaggerOptions: { withCredentials: true, persistAuthorization: true }
 }));
 
-// API: реєстрація
 app.post('/api/register', function (req, res) {
   const email = String(req.body.email || '').trim().toLowerCase();
   const name = String(req.body.name || '').trim();
@@ -337,14 +318,13 @@ app.post('/api/register', function (req, res) {
   try {
     db.insertUser(user);
   } catch (e) {
-    // UNIQUE(email): одночасна реєстрація з тим самим Email
+    // UNIQUE(email) — якщо дві реєстрації одночасно
     return res.status(409).json({ error: 'Користувач з таким Email вже існує.' });
   }
   createSession(res, user.id);
   res.status(201).json({ ok: true, user: publicUser(user) });
 });
 
-// API: вхід за email або телефоном
 app.post('/api/login', function (req, res) {
   const contact = String(req.body.contact || '').trim().toLowerCase();
   const password = String(req.body.password || '');
@@ -353,18 +333,16 @@ app.post('/api/login', function (req, res) {
   const d = digitsOf(contact);
   const user = db.findUserByEmail(contact) ||
     (!contact.includes('@') && d.length >= 10 ? db.findUserByPhone(d) : null);
-  // Якщо користувача немає, все одно рахуємо scrypt, щоб час відповіді не видавав, чи існує акаунт
+  // scrypt рахуємо завжди, щоб по часу відповіді не було видно чи є такий акаунт
   const check = user ? checkPassword(password, user) : { ok: verifyScrypt(password, DUMMY_SALT, DUMMY_HASH) && false };
   if (!check.ok) return res.status(401).json({ error: 'Невірний логін або пароль.' });
 
-  // Міграція: після успішного входу зберігаємо пароль лише як "salt:hash"
   if (check.legacy) db.setPasswordHash(user.id, hashPassword(password));
 
   createSession(res, user.id);
   res.json({ ok: true, user: publicUser(user) });
 });
 
-// API: вихід (працює і з fetch, і зі звичайної HTML-форми)
 app.post('/api/logout', function (req, res) {
   destroySession(req, res);
   if (req.is('json')) return res.json({ ok: true });
@@ -377,7 +355,6 @@ app.get('/api/me', function (req, res) {
   res.json({ user: publicUser(user) });
 });
 
-/* ---------- Lab 6: REST API відгуків ---------- */
 function isProduct(slug) {
   return /^[a-z0-9.-]+$/i.test(slug) && fs.existsSync(path.join(SITE_DIR, 'products', slug + '.html'));
 }
@@ -402,7 +379,6 @@ function reviewsPage(req) {
   return { product, reviews, pagination: { page, limit, total, pages, hasMore: page < pages } };
 }
 
-// GET /api/reviews?product=face.cream&page=1&limit=3 → JSON
 app.get('/api/reviews', function (req, res) {
   if (!isProduct(String(req.query.product || ''))) return res.status(400).json({ error: 'Невідомий продукт.' });
   const data = reviewsPage(req);
@@ -415,7 +391,6 @@ app.get('/api/reviews', function (req, res) {
   });
 });
 
-// GET /api/reviews/fragment?product=face.cream&page=2 → HTML-фрагмент <li> для «Показати ще»
 app.get('/api/reviews/fragment', function (req, res) {
   if (!isProduct(String(req.query.product || ''))) return res.status(400).type('html').send('');
   const data = reviewsPage(req);
@@ -433,7 +408,7 @@ app.get('/api/reviews/fragment', function (req, res) {
   res.type('html').send(html);
 });
 
-// POST /api/reviews — HTML-форма (redirect, PRG) або JSON (fetch) → 201 + JSON
+// форма -> redirect, fetch з JSON -> 201 + JSON
 app.post('/api/reviews', function (req, res) {
   const wantsJson = req.is('json') || /application\/json/.test(req.get('accept') || '');
   const product = String(req.body.product || '');
@@ -462,7 +437,6 @@ app.post('/api/reviews', function (req, res) {
   res.status(201).json({ review, rating: ratingJson(product), html: renderReviewItem(review) });
 });
 
-/* ---------- Lab 6: REST API «Обрані» (потрібен вхід, cookie satine_sid) ---------- */
 function cleanFavorite(body) {
   const url = String(body.url || '').replace(/^\/+/, '');
   const m = url.match(/^products\/([a-z0-9.-]+)\.html$/i);
@@ -483,7 +457,6 @@ app.get('/api/favorites', function (req, res) {
   res.json({ favorites: db.listFavorites(user.id) });
 });
 
-// POST /api/favorites { action: "add" | "remove" | "toggle", url, title, price, img }
 app.post('/api/favorites', function (req, res) {
   const user = currentUser(req);
   if (!user) return res.status(401).json({ error: 'Не авторизовано.' });
@@ -499,7 +472,6 @@ app.post('/api/favorites', function (req, res) {
   res.json({ url: fav.url, active: add, favorites: db.listFavorites(user.id) });
 });
 
-// Сторінки з серверною вставкою контенту
 app.get(['/', '/index.html'], function (req, res) {
   const user = currentUser(req);
   sendPage(res, 'index.html', (html) => html.replace('<!--SSR:greeting-->', () => renderGreeting(req, user)));
@@ -527,14 +499,12 @@ app.get('/products/:slug.html', function (req, res, next) {
     .replace('<!--SSR:reviews-->', () => renderReviews(req, slug, user)));
 });
 
-// Сторінки каталогу: статичний HTML + актуальні рейтинги карток
 app.get(/^\/catalog\/[a-z0-9/-]+\.html$/i, function (req, res, next) {
   const file = path.normalize(req.path.slice(1));
   if (!file.startsWith('catalog' + path.sep) || !fs.existsSync(path.join(SITE_DIR, file))) return next();
   sendPage(res, file, (html) => html);
 });
 
-// Решта файлів сайту — статично
 app.use(express.static(SITE_DIR));
 
 app.listen(PORT, function () {

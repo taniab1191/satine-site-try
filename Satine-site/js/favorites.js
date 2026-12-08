@@ -1,7 +1,4 @@
-/* SATINÉ — «Обрані»: кнопка ♡ на кожній картці товару та на сторінці продукту.
- * Список зберігається в localStorage і показується в розділі «Обрані» кабінету.
- * Lab 6: якщо сайт відкрито через сервер і користувач увійшов, список
- * синхронізується з REST API: GET /api/favorites, POST /api/favorites. */
+// «Обрані»: ♡ на картках і сторінках товарів; localStorage + /api/favorites коли увійшли
 (function () {
   'use strict';
 
@@ -15,7 +12,7 @@
   }
   var ROOT = rootPrefix();
   var HAS_SERVER = window.location.protocol.indexOf('http') === 0 && !!window.fetch;
-  var serverOn = false; // true, коли GET /api/favorites відповів 200 (є сесія satine_sid)
+  var serverOn = false; // true якщо GET /api/favorites дав 200
 
   function plain(f) {
     return { url: f.url, title: f.title, price: f.price || '', img: f.img || '' };
@@ -45,10 +42,10 @@
     if (!serverOn) return;
     var payload = plain(product);
     payload.action = action;
-    api('POST', payload).then(saveFromServer).catch(function () { /* лишаємо локальний стан */ });
+    api('POST', payload).then(saveFromServer).catch(function () {});
   }
 
-  // Після входу: об'єднуємо локальні «Обрані» з серверними, далі джерело — сервер
+  // локальні обрані доливаємо на сервер, далі беремо список з сервера
   function syncWithServer() {
     if (!HAS_SERVER) return;
     api('GET')
@@ -68,7 +65,7 @@
           saveFromServer(last || body);
         });
       })
-      .catch(function () { /* гість (401) або сервер недоступний — лише localStorage */ });
+      .catch(function () { /* гість або без сервера */ });
   }
 
   function readFavs() {
@@ -94,7 +91,6 @@
     return readFavs().some(function (f) { return f.url === url; });
   }
 
-  // Дані товару з картки каталогу або зі сторінки продукту
   function productFromCard(card) {
     var link = card.querySelector('.product-title a, .product-img-box');
     var title = card.querySelector('.product-title');
@@ -156,7 +152,6 @@
     });
   }
 
-  // Розділ «Обрані» в account.html
   function renderAccount() {
     var grid = document.querySelector('#sec-favorites .favorites-grid');
     if (!grid) return;
@@ -229,7 +224,6 @@
     }
   });
 
-  // Синхронізація між вкладками браузера
   window.addEventListener('storage', function (e) {
     if (e.key === FAV_KEY) {
       syncButtons();

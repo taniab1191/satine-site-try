@@ -5,8 +5,7 @@
   var STORAGE_KEY = 'satine_cart_v2';
   var GIFT_KEY = 'satine_gift_v2';
 
-  // Старі ключі могли лишитися від попередніх версій сайту (або від іншого сайту
-  // на тому ж домені) і показували товари, яких користувач не додавав.
+  // чистимо старі ключі, через них у кошику був «зайвий» гель
   try {
     localStorage.removeItem('satine_cart_items');
     localStorage.removeItem('satine_gift');
