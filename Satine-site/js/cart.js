@@ -2,13 +2,26 @@
 (function () {
   'use strict';
 
-  var STORAGE_KEY = 'satine_cart_items';
+  var STORAGE_KEY = 'satine_cart_v2';
+  var GIFT_KEY = 'satine_gift_v2';
+
+  // Старі ключі могли лишитися від попередніх версій сайту (або від іншого сайту
+  // на тому ж домені) і показували товари, яких користувач не додавав.
+  try {
+    localStorage.removeItem('satine_cart_items');
+    localStorage.removeItem('satine_gift');
+  } catch (e) { /* Ігноруємо помилки сховища */ }
+
+  function isValidItem(item) {
+    return item && typeof item.title === 'string' && item.title &&
+      Number(item.price) > 0 && Number(item.qty) > 0;
+  }
 
   function readCart() {
     try {
       var raw = localStorage.getItem(STORAGE_KEY);
       var parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed) ? parsed.filter(isValidItem) : [];
     } catch (e) {
       return [];
     }
@@ -192,11 +205,11 @@
       }
     }
     if (giftSelect) {
-      giftSelect.value = localStorage.getItem('satine_gift') || '';
+      giftSelect.value = localStorage.getItem(GIFT_KEY) || '';
       if (giftSelect.value !== '' && !GIFTS[giftSelect.value]) giftSelect.value = '';
       showGift();
       giftSelect.addEventListener('change', function () {
-        localStorage.setItem('satine_gift', giftSelect.value);
+        localStorage.setItem(GIFT_KEY, giftSelect.value);
         showGift();
       });
     }
