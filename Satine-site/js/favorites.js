@@ -1,5 +1,7 @@
 /* SATINÉ — «Обрані»: кнопка ♡ на кожній картці товару та на сторінці продукту.
- * Список зберігається в localStorage і показується в розділі «Обрані» кабінету. */
+ * Список зберігається в localStorage і показується в розділі «Обрані» кабінету.
+ * Lab 6: якщо сайт відкрито через сервер і користувач увійшов, список
+ * синхронізується з REST API: GET /api/favorites, POST /api/favorites. */
 (function () {
   'use strict';
 
@@ -12,6 +14,62 @@
     return idx >= 0 ? src.slice(0, idx) : '';
   }
   var ROOT = rootPrefix();
+  var HAS_SERVER = window.location.protocol.indexOf('http') === 0 && !!window.fetch;
+  var serverOn = false; // true, коли GET /api/favorites відповів 200 (є сесія satine_sid)
+
+  function plain(f) {
+    return { url: f.url, title: f.title, price: f.price || '', img: f.img || '' };
+  }
+
+  function api(method, body) {
+    return fetch('/api/favorites', {
+      method: method,
+      credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' },
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    });
+  }
+
+  function saveFromServer(body) {
+    if (body && Array.isArray(body.favorites)) {
+      writeFavs(body.favorites.map(plain));
+      syncButtons();
+      renderAccount();
+    }
+  }
+
+  function sendToServer(action, product) {
+    if (!serverOn) return;
+    var payload = plain(product);
+    payload.action = action;
+    api('POST', payload).then(saveFromServer).catch(function () { /* лишаємо локальний стан */ });
+  }
+
+  // Після входу: об'єднуємо локальні «Обрані» з серверними, далі джерело — сервер
+  function syncWithServer() {
+    if (!HAS_SERVER) return;
+    api('GET')
+      .then(function (body) {
+        serverOn = true;
+        var remote = body.favorites || [];
+        var missing = readFavs().filter(function (f) {
+          return !remote.some(function (r) { return r.url === f.url; });
+        });
+        return missing.reduce(function (chain, f) {
+          return chain.then(function () {
+            var payload = plain(f);
+            payload.action = 'add';
+            return api('POST', payload).catch(function () { return null; });
+          });
+        }, Promise.resolve(null)).then(function (last) {
+          saveFromServer(last || body);
+        });
+      })
+      .catch(function () { /* гість (401) або сервер недоступний — лише localStorage */ });
+  }
 
   function readFavs() {
     try {
@@ -85,10 +143,11 @@
     var exists = list.some(function (f) { return f.url === product.url; });
     list = exists
       ? list.filter(function (f) { return f.url !== product.url; })
-      : list.concat([product]);
+      : list.concat([plain(product)]);
     writeFavs(list);
     syncButtons();
     renderAccount();
+    sendToServer(exists ? 'remove' : 'add', product);
   }
 
   function syncButtons() {
@@ -149,6 +208,7 @@
     }
 
     renderAccount();
+    syncWithServer();
   });
 
   document.addEventListener('click', function (e) {
@@ -160,8 +220,12 @@
     }
     var remove = e.target.closest('.fav-remove-btn');
     if (remove && remove.dataset.favUrl) {
-      writeFavs(readFavs().filter(function (f) { return f.url !== remove.dataset.favUrl; }));
+      var url = remove.dataset.favUrl;
+      var item = readFavs().filter(function (f) { return f.url === url; })[0];
+      writeFavs(readFavs().filter(function (f) { return f.url !== url; }));
       renderAccount();
+      syncButtons();
+      if (item) sendToServer('remove', item);
     }
   });
 

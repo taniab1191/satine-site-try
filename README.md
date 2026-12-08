@@ -24,3 +24,16 @@ Pages opened directly as files still work as before, without the server features
 | Reviews in the database | every `products/*.html` — SQLite table `reviews`; `server/data/reviews.json` only seeds it on first run |
 | GET pagination | `products/face.cream.html?page=2` |
 | POST new review | review form → `POST /api/reviews` (validated, saved to the `reviews` table, then redirect back) |
+
+## Lab 6 — REST API + AJAX
+
+| Endpoint | Response |
+|---|---|
+| `GET /api/reviews?product=face.cream&page=1&limit=3` | JSON: `reviews`, `pagination` (`page`, `limit`, `total`, `pages`, `hasMore`), `rating` (`average`, `count`) |
+| `POST /api/reviews` (JSON body) | `201` JSON: new `review`, updated `rating`, `html`; `400` `{ error, field }`. HTML form posts still redirect (PRG). |
+| `GET /api/reviews/fragment?product=face.cream&page=2` | `text/html` list items; headers `X-Has-More`, `X-Total-Count`, `X-Page`, `X-Rating-Average` |
+| `GET /api/favorites` | JSON `{ favorites }` for the logged-in user (`401` for guests) |
+| `POST /api/favorites` `{ action: add\|remove\|toggle, url, title, price, img }` | JSON `{ url, active, favorites }` |
+
+Product pages load `js/reviews.js` ("Показати ще відгуки" + review form via `fetch`, updating the count and rating without reload).
+`js/favorites.js` syncs the ♡ list with `/api/favorites` after login; guests keep using localStorage.
