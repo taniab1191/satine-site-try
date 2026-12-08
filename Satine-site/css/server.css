@@ -111,3 +111,55 @@
 .account-banner .ssr-btn {
   font-size: 16px;
 }
+
+/* Інтерактивний рейтинг 1–5 у формі відгуку */
+.ssr-star-input {
+  margin: 0 0 10px;
+  padding: 0;
+  border: none;
+}
+.ssr-star-row {
+  display: inline-flex;
+  flex-direction: row-reverse;
+}
+.ssr-star-row input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.ssr-star-row label {
+  padding: 0 3px;
+  font-size: 32px;
+  line-height: 1;
+  color: var(--bg-accent);
+  cursor: pointer;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+.ssr-star-row input:checked ~ label {
+  color: var(--olive);
+}
+/* Під час наведення підсвічуємо зірки до курсора, а не обрану оцінку */
+.ssr-star-row:hover input ~ label {
+  color: var(--bg-accent);
+}
+.ssr-star-row:hover input + label:hover,
+.ssr-star-row:hover input + label:hover ~ label {
+  color: var(--olive);
+}
+.ssr-star-row .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.ssr-star-row label:hover {
+  transform: scale(1.15);
+}
+.ssr-star-row input:focus-visible + label {
+  outline: 2px solid var(--olive);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

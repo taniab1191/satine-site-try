@@ -206,7 +206,12 @@ function renderReviews(req, product, user) {
     ? '<p class="ssr-form-status is-error" role="alert">' + errors[req.query.error] + '</p>'
     : req.query.added ? '<p class="ssr-form-status is-success" role="status">Дякуємо! Відгук додано.</p>' : '';
 
-  const options = [5, 4, 3, 2, 1].map((n) => '<option value="' + n + '">' + stars(n) + '</option>').join('');
+  // Інтерактивні зірки 1–5: радіокнопки у зворотному порядку + CSS (працює і без JS)
+  const starInputs = [5, 4, 3, 2, 1].map(function (n) {
+    const id = 'rate-' + n;
+    return '<input type="radio" id="' + id + '" name="rating" value="' + n + '"' + (n === 5 ? ' checked' : '') + ' />' +
+      '<label for="' + id + '" title="' + n + ' з 5">★<span class="visually-hidden">' + n + ' з 5</span></label>';
+  }).join('');
 
   return (
     '<section id="reviews" class="ssr-reviews" aria-labelledby="reviews-title">' +
@@ -216,7 +221,8 @@ function renderReviews(req, product, user) {
     '<input type="hidden" name="product" value="' + escapeHtml(product) + '" />' +
     status +
     '<label class="ssr-label">Ім’я <input name="name" class="ssr-input" required minlength="2" maxlength="40" value="' + escapeHtml(user ? user.name : '') + '" /></label>' +
-    '<label class="ssr-label">Оцінка <select name="rating" class="ssr-input">' + options + '</select></label>' +
+    '<fieldset class="ssr-star-input"><legend class="ssr-label">Оцінка</legend>' +
+    '<div class="ssr-star-row">' + starInputs + '</div></fieldset>' +
     '<label class="ssr-label">Відгук <textarea name="text" class="ssr-input" rows="3" required minlength="5" maxlength="500"></textarea></label>' +
     '<button type="submit" class="ssr-btn">Надіслати відгук</button>' +
     '</form></section>'
