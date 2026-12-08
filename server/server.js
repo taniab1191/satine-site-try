@@ -11,6 +11,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const db = require('./db');
+const swaggerUi = require('swagger-ui-express');
+const openapi = require('./openapi');
 
 const PORT = process.env.PORT || 3000;
 const SITE_DIR = path.join(__dirname, '..', 'Satine-site');
@@ -306,6 +308,15 @@ const app = express();
 app.use(express.json({ limit: '20kb' }));
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 
+// Документація REST API: специфікація OpenAPI та інтерактивний Swagger UI
+app.get('/api/openapi.json', function (req, res) {
+  res.json(openapi);
+});
+app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openapi, {
+  customSiteTitle: 'SATINÉ API — Swagger UI',
+  swaggerOptions: { withCredentials: true, persistAuthorization: true }
+}));
+
 // API: реєстрація
 app.post('/api/register', function (req, res) {
   const email = String(req.body.email || '').trim().toLowerCase();
@@ -528,5 +539,6 @@ app.use(express.static(SITE_DIR));
 
 app.listen(PORT, function () {
   console.log('SATINÉ server: http://localhost:' + PORT);
+  console.log('API docs (Swagger UI): http://localhost:' + PORT + '/api/docs');
   console.log('SQLite database: ' + db.DB_FILE);
 });
