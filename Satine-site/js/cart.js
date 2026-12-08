@@ -175,14 +175,25 @@
       updateTotals();
     }
 
+    var GIFTS = {
+      'face-cream': { title: 'Face Cream', img: 'img/try cream.jpg' },
+      'intensive-gel': { title: 'Intensive Gel Cleanser', img: 'img/try gel.jpg' }
+    };
     var giftSelect = document.getElementById('gift-tester-select');
     var giftThumb = document.getElementById('gift-thumb');
     function showGift() {
-      // Фото є лише для тестера крему
-      if (giftThumb) giftThumb.hidden = giftSelect.value !== 'face-cream';
+      var gift = GIFTS[giftSelect.value];
+      if (!giftThumb) return;
+      giftThumb.hidden = !gift;
+      var giftImg = document.getElementById('gift-img');
+      if (gift && giftImg) {
+        giftImg.setAttribute('src', gift.img);
+        giftImg.setAttribute('alt', 'Тестер ' + gift.title);
+      }
     }
     if (giftSelect) {
       giftSelect.value = localStorage.getItem('satine_gift') || '';
+      if (giftSelect.value !== '' && !GIFTS[giftSelect.value]) giftSelect.value = '';
       showGift();
       giftSelect.addEventListener('change', function () {
         localStorage.setItem('satine_gift', giftSelect.value);
