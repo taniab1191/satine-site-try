@@ -30,5 +30,29 @@
     "rating": 5,
     "text": "Добре лягає під макіяж, не скочується.",
     "date": "2026-12-01T14:30:00.000Z"
+  },
+  {
+    "id": "cbc237c7-c9bc-45e1-b94f-3df357244b74",
+    "product": "cleansing.gel",
+    "name": "Таня Бойко",
+    "rating": 5,
+    "text": "testing",
+    "date": "2026-12-08T17:47:16.153Z"
+  },
+  {
+    "id": "81e606af-e7c6-4011-a330-f352682f9b3f",
+    "product": "cleansing.gel",
+    "name": "Таня Бойко",
+    "rating": 4,
+    "text": "testing",
+    "date": "2026-12-08T17:47:26.790Z"
+  },
+  {
+    "id": "c8f3d0db-e2eb-4f20-a2fd-fb9c68bd5c1f",
+    "product": "cleansing.gel",
+    "name": "Таня Бойко",
+    "rating": 1,
+    "text": "testing",
+    "date": "2026-12-08T18:18:06.464Z"
   }
 ]
